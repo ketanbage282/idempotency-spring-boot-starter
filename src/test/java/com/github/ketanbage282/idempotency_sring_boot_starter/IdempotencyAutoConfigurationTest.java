@@ -1,4 +1,4 @@
-package com.github.ketanbage282.idempotency_sring_boot_starter;
+package com.github.ketanbage282.idempotency_spring_boot_starter;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;

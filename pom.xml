@@ -9,7 +9,7 @@
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
 	<groupId>com.github.ketanbage282</groupId>
-	<artifactId>idempotency-sring-boot-starter</artifactId>
+	<artifactId>idempotency-spring-boot-starter</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<name>idempotency-spring-boot-starter</name>
 	<description>Spring Boot starter that makes POST endpoints idempotent using the Idempotency-Key header, with Redis-backed storage of request state and responses.</description>
