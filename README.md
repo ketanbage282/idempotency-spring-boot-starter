@@ -1,5 +1,7 @@
 # idempotency-spring-boot-starter
 
+[![CI](https://github.com/ketanbage282/idempotency-spring-boot-starter/actions/workflows/ci.yml/badge.svg)](https://github.com/ketanbage282/idempotency-spring-boot-starter/actions/workflows/ci.yml)
+[![](https://jitpack.io/v/ketanbage282/idempotency-spring-boot-starter.svg)](https://jitpack.io/#ketanbage282/idempotency-spring-boot-starter)
 Idempotency-Key support for Spring Boot APIs, backed by Redis.
 
 > **Status: work in progress.** The API below is the planned design. Not everything is implemented yet.
