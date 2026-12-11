@@ -12,6 +12,10 @@ public class IdempotencyProperties {
     private Duration ttl = Duration.ofHours(24);
     private String keyPrefix = "idem:";
 
+    private Duration lease = Duration.ofSeconds(60);
+
+    public Duration getLease() { return lease; }
+    public void setLease(Duration lease) { this.lease = lease; }
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
 
