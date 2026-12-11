@@ -1,1 +1,3 @@
 com.github.ketanbage282.idempotency_spring_boot_starter.IdempotencyAutoConfiguration
+com.github.ketanbage282.idempotency_spring_boot_starter.IdempotencyAutoConfiguration
+com.github.ketanbage282.idempotency_spring_boot_starter.IdempotencyWebAutoConfiguration
