@@ -5,8 +5,7 @@
 
 Idempotency-Key support for Spring Boot APIs, backed by Redis.
 
-> **Status: release candidate.** All planned v0.1.0 features are implemented and covered by end-to-end tests. The v0.1.0 tag has not been published yet.
-
+> **Status: v0.1.0.** First release. The core flow, failure handling and metrics are implemented and covered by end-to-end tests.
 ## Why
 
 Clients retry requests: networks time out, users double-click, queues redeliver. Without protection, a retried `POST /payments` can charge a customer twice. This starter follows the Stripe-style `Idempotency-Key` pattern: the first request with a key runs, and later retries with the same key get the stored response instead of running the handler again.
@@ -44,6 +43,21 @@ spring:
 
 Annotate a `POST`, `PUT`, `PATCH` or `DELETE` endpoint:
 
+## Demo
+
+A runnable example lives in [`demo/`](demo). It starts a payments API with `@Idempotent` and a PowerShell script that shows each case: first call, replay, changed body (`422`), missing key (`400`) and a duplicate during the first call (`409`).
+
+```powershell
+docker compose up -d
+.\mvnw.cmd -f demo/pom.xml spring-boot:run
+```
+
+In a second terminal:
+
+```powershell
+cd demo
+.\demo.ps1
+```
 ```java
 @PostMapping("/payments")
 @Idempotent
@@ -148,8 +162,8 @@ Without Micrometer the starter runs normally and records nothing.
 - [x] `@Idempotent` (filter and interceptor)
 - [x] Failure handling (Redis down, lease expiry)
 - [x] Micrometer metrics
-- [ ] Demo app
-- [ ] v0.1.0 release
+- [x] Demo app
+- [x] v0.1.0 release
 
 ## Requirements
 
