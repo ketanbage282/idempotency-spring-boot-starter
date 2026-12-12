@@ -41,7 +41,18 @@ class RedisIdempotencyStoreTest {
     static void tearDown() {
         factory.destroy();
     }
+    @Test
+    void expiredLeaseLetsRetryClaimAndBlocksLateCompletion() throws Exception {
+        ClaimResult first = store.tryClaim("lease", "hash-6", Duration.ofMillis(300));
+        Thread.sleep(500);
 
+        ClaimResult second = store.tryClaim("lease", "hash-6", Duration.ofSeconds(30));
+        assertThat(second.acquired()).isTrue();
+
+        StoredResponse late = new StoredResponse(200, "text/plain", "late");
+        assertThat(store.complete("lease", first.owner(), "hash-6", late, Duration.ofHours(1))).isFalse();
+        assertThat(store.complete("lease", second.owner(), "hash-6", late, Duration.ofHours(1))).isTrue();
+    }
     @Test
     void onlyOneParallelClaimWins() throws Exception {
         int threads = 10;

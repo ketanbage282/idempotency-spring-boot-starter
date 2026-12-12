@@ -68,7 +68,20 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
                 ? Duration.ofSeconds(annotation.ttlSeconds())
                 : props.getTtl();
 
-        ClaimResult claim = store.tryClaim(storeKey, fingerprint, props.getLease());
+        ClaimResult claim;
+        try {
+            claim = store.tryClaim(storeKey, fingerprint, props.getLease());
+        } catch (RuntimeException e) {
+            if (props.getOnStoreFailure() == StoreFailureMode.FAIL_OPEN) {
+                log.warn("Idempotency store unavailable, running the request without protection", e);
+                return true; // no claim recorded, so afterCompletion does nothing
+            }
+            log.error("Idempotency store unavailable, rejecting the request", e);
+            response.setHeader("Retry-After", "5");
+            IdempotencyErrorWriter.error(response, 503, "idempotency_store_unavailable",
+                    "The idempotency store is unavailable, please retry later");
+            return false;
+        }
         if (claim.acquired()) {
             request.setAttribute(CLAIM_ATTRIBUTE, new Claim(storeKey, claim.owner(), fingerprint, ttl));
             return true;
@@ -107,7 +120,8 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
             StoredResponse stored = new StoredResponse(response.getStatus(), response.getContentType(),
                     new String(wrapper.getContentAsByteArray(), StandardCharsets.UTF_8));
             if (!store.complete(claim.key(), claim.owner(), claim.fingerprint(), stored, claim.ttl())) {
-                log.warn("Idempotency lease expired before completion for key {}", claim.key());
+                log.warn("Idempotency lease expired before the request finished (key {}). "
+                        + "A retry may have run the handler again. Consider a longer idempotency.lease.", claim.key());
             }
         } catch (RuntimeException e) {
             log.warn("Could not finalize idempotency key {}", claim.key(), e);

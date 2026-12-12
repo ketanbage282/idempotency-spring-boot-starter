@@ -13,7 +13,10 @@ public class IdempotencyProperties {
     private String keyPrefix = "idem:";
 
     private Duration lease = Duration.ofSeconds(60);
+    private StoreFailureMode onStoreFailure = StoreFailureMode.FAIL_CLOSED;
 
+    public StoreFailureMode getOnStoreFailure() { return onStoreFailure; }
+    public void setOnStoreFailure(StoreFailureMode onStoreFailure) { this.onStoreFailure = onStoreFailure; }
     public Duration getLease() { return lease; }
     public void setLease(Duration lease) { this.lease = lease; }
     public boolean isEnabled() { return enabled; }
