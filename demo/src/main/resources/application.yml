@@ -1,0 +1,17 @@
+spring:
+  application:
+    name: idempotency-demo
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+idempotency:
+  ttl: 24h
+  lease: 30s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
