@@ -5,7 +5,7 @@
 
 Idempotency-Key support for Spring Boot APIs, backed by Redis.
 
-> **Status: pre-release.** The core flow is implemented and covered by end-to-end tests. Failure handling options and Micrometer metrics are still in progress, and v0.1.0 has not been tagged yet.
+> **Status: release candidate.** All planned v0.1.0 features are implemented and covered by end-to-end tests. The v0.1.0 tag has not been published yet.
 
 ## Why
 
@@ -17,24 +17,32 @@ Add the JitPack repository and the dependency to your `pom.xml`:
 
 ```xml
 <repositories>
-  <repository>
-    <id>jitpack.io</id>
-    <url>https://jitpack.io</url>
-  </repository>
+    <repository>
+        <id>jitpack.io</id>
+        <url>https://jitpack.io</url>
+    </repository>
 </repositories>
 
 <dependency>
-  <groupId>com.github.ketanbage282</groupId>
-  <artifactId>idempotency-spring-boot-starter</artifactId>
-  <version>v0.1.0</version>
+<groupId>com.github.ketanbage282</groupId>
+<artifactId>idempotency-spring-boot-starter</artifactId>
+<version>v0.1.0</version>
 </dependency>
 ```
 
-You also need Spring Web (MVC) and Spring Data Redis in your app, and a running Redis.
+Your app needs Spring MVC and a running Redis. Point Spring at it:
+
+```yaml
+spring:
+  data:
+    redis:
+      host: localhost
+      port: 6379
+```
 
 ## Usage
 
-Annotate the endpoint:
+Annotate a `POST`, `PUT`, `PATCH` or `DELETE` endpoint:
 
 ```java
 @PostMapping("/payments")
@@ -66,6 +74,7 @@ idempotency:
   ttl: 24h
   lease: 60s
   key-prefix: "idem:"
+  on-store-failure: FAIL_CLOSED
 ```
 
 | Property | Default | Meaning |
@@ -75,6 +84,7 @@ idempotency:
 | `idempotency.ttl` | `24h` | How long a completed response is kept |
 | `idempotency.lease` | `60s` | How long a request may stay in progress before its key expires |
 | `idempotency.key-prefix` | `idem:` | Prefix for Redis keys |
+| `idempotency.on-store-failure` | `FAIL_CLOSED` | When Redis is unavailable: `FAIL_CLOSED` rejects the request with `503`, `FAIL_OPEN` runs it without idempotency protection |
 
 ## Behaviour
 
@@ -87,6 +97,18 @@ idempotency:
 | Missing or blank key | `400 Bad Request` |
 | Key longer than 255 characters | `400 Bad Request` |
 | Handler throws or returns 5xx | Key is released, so a retry runs the handler again |
+| Redis unavailable | `503` with `Retry-After: 5` (`FAIL_CLOSED`), or the request runs unprotected (`FAIL_OPEN`) |
+
+### Error responses
+
+Errors are JSON, for example `{"error":"request_in_progress","message":"..."}`:
+
+| Status | `error` code |
+|---|---|
+| 400 | `missing_idempotency_key`, `invalid_idempotency_key` |
+| 409 | `request_in_progress` |
+| 422 | `idempotency_key_reused` |
+| 503 | `idempotency_store_unavailable` |
 
 ## How it works
 
@@ -98,28 +120,6 @@ idempotency:
 
 Completing and releasing a key use Lua scripts that check an owner token, so a slow request can never overwrite the result of the retry that took over.
 
-## Limitations
-
-- Needs a servlet (Spring MVC) application and Redis. Reactive (WebFlux) is not supported.
-- Stored response bodies are treated as UTF-8 text. Binary responses are not supported.
-- If a handler runs longer than `idempotency.lease`, the key expires and a retry can run the handler a second time. Set the lease above your slowest request.
-- Redis replication is asynchronous, so a failover can lose a very recent claim.
-- If Redis is unreachable, the request fails with an error. Configurable behaviour is planned.
-
-## Roadmap
-
-- [x] Project skeleton, CI, JitPack
-- [x] Atomic key claim in Redis
-- [x] Request fingerprinting
-- [x] `@Idempotent` (filter and interceptor)
-- [x] Failure handling (Redis down, lease expiry)
-- [x] Micrometer metrics
-- [ ] v0.1.0 release
-
-## Requirements
-
-Java 17+, Spring Boot 4.x, Redis 6+.
-
 ## Metrics
 
 If Micrometer is on the classpath and a `MeterRegistry` bean exists, the starter publishes two counters:
@@ -130,6 +130,31 @@ If Micrometer is on the classpath and a `MeterRegistry` bean exists, the starter
 | `idempotency.completions` | `result` | `completed`, `released`, `lease_expired`, `store_error` |
 
 Without Micrometer the starter runs normally and records nothing.
+
+## Limitations
+
+- Needs a servlet (Spring MVC) application and Redis. Reactive (WebFlux) is not supported.
+- Stored response bodies are treated as UTF-8 text. Binary responses are not supported.
+- If a handler runs longer than `idempotency.lease`, the key expires and a retry can run the handler a second time. Set the lease above your slowest request.
+- If the process crashes after the handler runs but before the response is stored, a retry runs the handler again once the lease expires (at-least-once in that narrow case).
+- Redis replication is asynchronous, so a failover can lose a very recent claim.
+- With `FAIL_OPEN`, requests that arrive while Redis is down run without protection.
+
+## Roadmap
+
+- [x] Project skeleton, CI, JitPack
+- [x] Atomic key claim in Redis
+- [x] Request fingerprinting
+- [x] `@Idempotent` (filter and interceptor)
+- [x] Failure handling (Redis down, lease expiry)
+- [x] Micrometer metrics
+- [ ] Demo app
+- [ ] v0.1.0 release
+
+## Requirements
+
+Java 17+, Spring Boot 4.x, Redis 6+.
+
 ## Local development
 
 ```powershell
