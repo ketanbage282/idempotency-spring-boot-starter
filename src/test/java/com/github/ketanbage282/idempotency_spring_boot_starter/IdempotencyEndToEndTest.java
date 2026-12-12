@@ -16,6 +16,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import io.micrometer.core.instrument.MeterRegistry;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,6 +52,8 @@ class IdempotencyEndToEndTest {
 
     @Autowired
     ApplicationContext context;
+    @Autowired
+    MeterRegistry meterRegistry;
 
     private final HttpClient client = HttpClient.newHttpClient();
 
@@ -85,7 +88,23 @@ class IdempotencyEndToEndTest {
     }
 
     // ---------- tests ----------
+    @Test
+    void metricsCountClaimedReplayedAndMismatch() throws Exception {
+        double claimed = meterRegistry.counter("idempotency.requests", "outcome", "claimed").count();
+        double replayed = meterRegistry.counter("idempotency.requests", "outcome", "replayed").count();
+        double mismatch = meterRegistry.counter("idempotency.requests", "outcome", "mismatch").count();
+        double completed = meterRegistry.counter("idempotency.completions", "result", "completed").count();
 
+        String key = newKey();
+        post("/payments", key, "{\"amount\":1}");
+        post("/payments", key, "{\"amount\":1}");
+        post("/payments", key, "{\"amount\":2}");
+
+        assertThat(meterRegistry.counter("idempotency.requests", "outcome", "claimed").count()).isEqualTo(claimed + 1);
+        assertThat(meterRegistry.counter("idempotency.requests", "outcome", "replayed").count()).isEqualTo(replayed + 1);
+        assertThat(meterRegistry.counter("idempotency.requests", "outcome", "mismatch").count()).isEqualTo(mismatch + 1);
+        assertThat(meterRegistry.counter("idempotency.completions", "result", "completed").count()).isEqualTo(completed + 1);
+    }
     @Test
     void starterBeansAreRegistered() {
         assertThat(context.getBeansOfType(IdempotencyStore.class)).hasSize(1);

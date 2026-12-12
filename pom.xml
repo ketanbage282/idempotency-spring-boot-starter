@@ -63,6 +63,11 @@
 			<version>1.21.4</version>
 			<scope>test</scope>
 		</dependency>
+		<dependency>
+			<groupId>io.micrometer</groupId>
+			<artifactId>micrometer-core</artifactId>
+			<optional>true</optional>
+		</dependency>
 	</dependencies>
 
 	<build>

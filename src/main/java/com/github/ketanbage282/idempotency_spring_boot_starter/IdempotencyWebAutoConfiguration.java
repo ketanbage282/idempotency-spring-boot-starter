@@ -32,8 +32,9 @@ public class IdempotencyWebAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public IdempotencyInterceptor idempotencyInterceptor(IdempotencyStore store, IdempotencyProperties props) {
-        return new IdempotencyInterceptor(store, props);
+    public IdempotencyInterceptor idempotencyInterceptor(IdempotencyStore store,
+                                                         IdempotencyProperties props, IdempotencyMetrics metrics) {
+        return new IdempotencyInterceptor(store, props, metrics);
     }
 
     @Bean

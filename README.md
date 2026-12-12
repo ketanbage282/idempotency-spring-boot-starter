@@ -112,14 +112,24 @@ Completing and releasing a key use Lua scripts that check an owner token, so a s
 - [x] Atomic key claim in Redis
 - [x] Request fingerprinting
 - [x] `@Idempotent` (filter and interceptor)
-- [ ] Failure handling (Redis down, lease expiry)
-- [ ] Micrometer metrics
+- [x] Failure handling (Redis down, lease expiry)
+- [x] Micrometer metrics
 - [ ] v0.1.0 release
 
 ## Requirements
 
 Java 17+, Spring Boot 4.x, Redis 6+.
 
+## Metrics
+
+If Micrometer is on the classpath and a `MeterRegistry` bean exists, the starter publishes two counters:
+
+| Counter | Tag | Values |
+|---|---|---|
+| `idempotency.requests` | `outcome` | `claimed`, `replayed`, `in_progress` (409), `mismatch` (422), `missing_key`, `invalid_key`, `store_unavailable` |
+| `idempotency.completions` | `result` | `completed`, `released`, `lease_expired`, `store_error` |
+
+Without Micrometer the starter runs normally and records nothing.
 ## Local development
 
 ```powershell

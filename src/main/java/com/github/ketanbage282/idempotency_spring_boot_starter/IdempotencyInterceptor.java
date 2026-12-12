@@ -24,10 +24,17 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
 
     private final IdempotencyStore store;
     private final IdempotencyProperties props;
+    private final IdempotencyMetrics metrics;
 
     public IdempotencyInterceptor(IdempotencyStore store, IdempotencyProperties props) {
+        this(store, props, IdempotencyMetrics.NOOP);
+    }
+
+    public IdempotencyInterceptor(IdempotencyStore store, IdempotencyProperties props,
+                                  IdempotencyMetrics metrics) {
         this.store = store;
         this.props = props;
+        this.metrics = metrics;
     }
 
     @Override
@@ -43,11 +50,13 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
 
         String idemKey = request.getHeader(props.getHeaderName());
         if (idemKey == null || idemKey.isBlank()) {
+            metrics.request("missing_key");
             IdempotencyErrorWriter.error(response, 400, "missing_idempotency_key",
                     "This endpoint requires the " + props.getHeaderName() + " header");
             return false;
         }
         if (idemKey.length() > MAX_KEY_LENGTH) {
+            metrics.request("invalid_key");
             IdempotencyErrorWriter.error(response, 400, "invalid_idempotency_key",
                     "The idempotency key is too long");
             return false;
@@ -61,8 +70,6 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
         String httpMethod = request.getMethod();
         String path = request.getRequestURI();
         String fingerprint = RequestFingerprint.of(httpMethod, path, cached.getCachedBody());
-        // Same hash helper, applied to the key, so the Redis key has a safe format and is
-        // separate per method and path.
         String storeKey = RequestFingerprint.of(httpMethod, path, idemKey.getBytes(StandardCharsets.UTF_8));
         Duration ttl = annotation.ttlSeconds() > 0
                 ? Duration.ofSeconds(annotation.ttlSeconds())
@@ -72,6 +79,7 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
         try {
             claim = store.tryClaim(storeKey, fingerprint, props.getLease());
         } catch (RuntimeException e) {
+            metrics.request("store_unavailable");
             if (props.getOnStoreFailure() == StoreFailureMode.FAIL_OPEN) {
                 log.warn("Idempotency store unavailable, running the request without protection", e);
                 return true; // no claim recorded, so afterCompletion does nothing
@@ -82,22 +90,27 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
                     "The idempotency store is unavailable, please retry later");
             return false;
         }
+
         if (claim.acquired()) {
+            metrics.request("claimed");
             request.setAttribute(CLAIM_ATTRIBUTE, new Claim(storeKey, claim.owner(), fingerprint, ttl));
             return true;
         }
 
         IdempotencyRecord existing = claim.existing();
         if (!existing.fingerprint().equals(fingerprint)) {
+            metrics.request("mismatch");
             IdempotencyErrorWriter.error(response, 422, "idempotency_key_reused",
                     "This key was already used with a different request");
             return false;
         }
         if (existing.status() == IdempotencyStatus.IN_PROGRESS) {
+            metrics.request("in_progress");
             IdempotencyErrorWriter.error(response, 409, "request_in_progress",
                     "A request with this key is still being processed");
             return false;
         }
+        metrics.request("replayed");
         IdempotencyErrorWriter.replay(response, existing.response());
         return false;
     }
@@ -115,15 +128,21 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
                     WebUtils.getNativeResponse(response, ContentCachingResponseWrapper.class);
             if (ex != null || wrapper == null || response.getStatus() >= 500) {
                 store.release(claim.key(), claim.owner()); // let the client retry
+                metrics.completion("released");
                 return;
             }
             StoredResponse stored = new StoredResponse(response.getStatus(), response.getContentType(),
                     new String(wrapper.getContentAsByteArray(), StandardCharsets.UTF_8));
-            if (!store.complete(claim.key(), claim.owner(), claim.fingerprint(), stored, claim.ttl())) {
+            if (store.complete(claim.key(), claim.owner(), claim.fingerprint(), stored, claim.ttl())) {
+                metrics.completion("completed");
+            } else {
+                metrics.completion("lease_expired");
                 log.warn("Idempotency lease expired before the request finished (key {}). "
-                        + "A retry may have run the handler again. Consider a longer idempotency.lease.", claim.key());
+                                + "A retry may have run the handler again. Consider a longer idempotency.lease.",
+                        claim.key());
             }
         } catch (RuntimeException e) {
+            metrics.completion("store_error");
             log.warn("Could not finalize idempotency key {}", claim.key(), e);
         }
     }
