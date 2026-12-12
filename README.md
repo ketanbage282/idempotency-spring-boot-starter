@@ -2,9 +2,10 @@
 
 [![CI](https://github.com/ketanbage282/idempotency-spring-boot-starter/actions/workflows/ci.yml/badge.svg)](https://github.com/ketanbage282/idempotency-spring-boot-starter/actions/workflows/ci.yml)
 [![](https://jitpack.io/v/ketanbage282/idempotency-spring-boot-starter.svg)](https://jitpack.io/#ketanbage282/idempotency-spring-boot-starter)
+
 Idempotency-Key support for Spring Boot APIs, backed by Redis.
 
-> **Status: work in progress.** The API below is the planned design. Not everything is implemented yet.
+> **Status: pre-release.** The core flow is implemented and covered by end-to-end tests. Failure handling options and Micrometer metrics are still in progress, and v0.1.0 has not been tagged yet.
 
 ## Why
 
@@ -29,7 +30,7 @@ Add the JitPack repository and the dependency to your `pom.xml`:
 </dependency>
 ```
 
-You also need Spring Web and Spring Data Redis in your app, and a running Redis.
+You also need Spring Web (MVC) and Spring Data Redis in your app, and a running Redis.
 
 ## Usage
 
@@ -53,6 +54,9 @@ Content-Type: application/json
 {"amount": 500, "currency": "INR"}
 ```
 
+The key is scoped to the HTTP method and path, so the same key on two endpoints never collides.
+Optional per-endpoint TTL: `@Idempotent(ttlSeconds = 3600)`.
+
 ## Configuration
 
 ```yaml
@@ -60,6 +64,7 @@ idempotency:
   enabled: true
   header-name: Idempotency-Key
   ttl: 24h
+  lease: 60s
   key-prefix: "idem:"
 ```
 
@@ -67,33 +72,47 @@ idempotency:
 |---|---|---|
 | `idempotency.enabled` | `true` | Turn the starter on or off |
 | `idempotency.header-name` | `Idempotency-Key` | Request header that carries the key |
-| `idempotency.ttl` | `24h` | How long a key and its stored response are kept |
+| `idempotency.ttl` | `24h` | How long a completed response is kept |
+| `idempotency.lease` | `60s` | How long a request may stay in progress before its key expires |
 | `idempotency.key-prefix` | `idem:` | Prefix for Redis keys |
 
 ## Behaviour
 
 | Case | Result |
 |---|---|
-| New key | Run the handler and store the response |
-| Same key, same body, already completed | Replay the stored response |
+| New key | Run the handler, store the response (2xx and 4xx) |
+| Same key, same request, completed | Replay the stored status and body with `Idempotent-Replayed: true` |
 | Same key, first request still running | `409 Conflict` |
-| Same key, different body | `422 Unprocessable Entity` |
-| Missing key | `400 Bad Request` (configurable) |
+| Same key, different method, path or body | `422 Unprocessable Entity` |
+| Missing or blank key | `400 Bad Request` |
+| Key longer than 255 characters | `400 Bad Request` |
+| Handler throws or returns 5xx | Key is released, so a retry runs the handler again |
 
 ## How it works
 
-1. The aspect reads the `Idempotency-Key` header.
-2. It claims the key atomically in Redis (`SET NX` with a TTL).
-3. It marks the key `IN_PROGRESS`, runs the handler, then stores the response and marks it `COMPLETED`.
-4. It hashes the request body so a reused key with different content is rejected.
+1. A servlet filter buffers the request body and captures the response body, only for non-safe requests that carry the idempotency header.
+2. An MVC interceptor checks whether the target controller method has `@Idempotent`.
+3. It hashes the method, path and body into a fingerprint, then claims the key atomically in Redis (`SET NX` with a lease).
+4. If the claim succeeds, the handler runs. The response is stored under the key with the full TTL, and the key is released if the handler fails.
+5. If the claim fails, the stored record decides the answer: replay, `409` or `422`.
+
+Completing and releasing a key use Lua scripts that check an owner token, so a slow request can never overwrite the result of the retry that took over.
+
+## Limitations
+
+- Needs a servlet (Spring MVC) application and Redis. Reactive (WebFlux) is not supported.
+- Stored response bodies are treated as UTF-8 text. Binary responses are not supported.
+- If a handler runs longer than `idempotency.lease`, the key expires and a retry can run the handler a second time. Set the lease above your slowest request.
+- Redis replication is asynchronous, so a failover can lose a very recent claim.
+- If Redis is unreachable, the request fails with an error. Configurable behaviour is planned.
 
 ## Roadmap
 
 - [x] Project skeleton, CI, JitPack
-- [ ] Atomic key claim in Redis
-- [ ] Request fingerprinting
-- [ ] `@Idempotent` aspect
-- [ ] Failure handling (crash mid-request, timeouts)
+- [x] Atomic key claim in Redis
+- [x] Request fingerprinting
+- [x] `@Idempotent` (filter and interceptor)
+- [ ] Failure handling (Redis down, lease expiry)
 - [ ] Micrometer metrics
 - [ ] v0.1.0 release
 
@@ -107,6 +126,8 @@ Java 17+, Spring Boot 4.x, Redis 6+.
 docker compose up -d
 .\mvnw.cmd clean verify
 ```
+
+Tests use Testcontainers, so Docker must be running.
 
 ## License
 
